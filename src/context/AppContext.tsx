@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
-
+import { supabase } from "../lib/supabase";
 export type RepairStatus = 'Diagnosing' | 'Waiting for Parts' | 'In Repair' | 'Ready' | 'Completed' | 'Not Fixed';
 export type InventoryCategory = 'Screens' | 'Batteries' | 'Cameras' | 'Charging Ports' | 'ICs' | 'Phone Cases' | 'Chargers' | 'Headphones' | 'Screen Protectors' | 'Other';
 export type UserRole = 'Admin' | 'Technician' | 'Sales' | 'Viewer';
@@ -277,7 +277,23 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     { id: 'n2', title: 'Low stock: iPhone 14 Screen', time: '1 hr ago', read: false },
   ]);
   const [settings, setSettings] = useState<Settings>(defaultContext.settings);
+  useEffect(() => {
 
+  const loadUsers = async () => {
+
+    const { data, error } = await supabase
+      .from("users")
+      .select("*");
+
+    if (!error && data) {
+      setUsers(data);
+    }
+
+  };
+
+  loadUsers();
+
+}, []);
   // Load from localStorage on mount
   useEffect(() => {
     const loadData = () => {
@@ -305,10 +321,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
         const storedNotifications = localStorage.getItem('notifications');
         if (storedNotifications) setNotifications(JSON.parse(storedNotifications));
-
-        const storedSettings = localStorage.getItem('settings');
-        if (storedSettings) setSettings(JSON.parse(storedSettings));
-
+        
         const storedUsers = localStorage.getItem('users');
         if (storedUsers) setUsers(JSON.parse(storedUsers));
 
@@ -435,7 +448,30 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const updateMissingItem = (id: string, updates: Partial<MissingItem>) => enforceRole(() => setMissingItems(missingItems.map(m => m.id === id ? { ...m, ...updates } : m)));
   const deleteMissingItem = (id: string) => enforceRole(() => setMissingItems(missingItems.filter(m => m.id !== id)));
   const updateSettings = (s: Partial<Settings>) => enforceRole(() => setSettings({ ...settings, ...s }));
-  const addUser = (u: UserAccount) => enforceRole(() => setUsers([...users, u]));
+  const addUser = async (u: UserAccount) =>
+    enforceRole(async () => {
+
+     const { error } = await supabase
+      .from("users")
+      .insert([
+        {
+          username: u.username,
+          password: u.passwordHash,
+          role: u.role,
+          name: u.name,
+          email: u.email
+        }
+      ]);
+
+    if (error) {
+      console.error(error);
+      alert("Error creating user");
+      return;
+    }
+
+    setUsers([...users, u]);
+
+});  
   const updateUser = (id: string, updates: Partial<UserAccount>) => enforceRole(() => {
     setUsers(users.map(u => u.id === id ? { ...u, ...updates } : u));
     if (currentUser?.id === id) {
