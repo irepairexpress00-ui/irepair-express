@@ -7,7 +7,7 @@ export type UserRole = 'Admin' | 'Technician' | 'Sales' | 'Viewer';
 export interface UserAccount {
   id: string;
   username: string;
-  passwordHash: string; // Plain text for demo purposes
+  password: string; // Plain text for demo purposes
   role: UserRole;
   name: string;
   email: string;
@@ -130,7 +130,7 @@ export interface Settings {
 
 interface AppContextType {
   isAuthenticated: boolean;
-  login: (username: string, passwordHash: string) => boolean;
+  login: (username: string, passwordHash: string) => Promise<boolean>;
   logout: () => void;
   currentUser: UserAccount | null;
   users: UserAccount[];
@@ -175,7 +175,7 @@ interface AppContextType {
 const defaultAdmin: UserAccount = {
   id: 'u1',
   username: 'admin',
-  passwordHash: 'admin',
+  password: 'admin',
   role: 'Admin',
   name: 'Admin',
   email: 'admin@irepair.com',
@@ -184,7 +184,7 @@ const defaultAdmin: UserAccount = {
 
 const defaultContext: AppContextType = {
   isAuthenticated: false,
-  login: () => false,
+  login: async () => false,
   logout: () => {},
   currentUser: null,
   users: [defaultAdmin],
@@ -321,9 +321,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
         const storedNotifications = localStorage.getItem('notifications');
         if (storedNotifications) setNotifications(JSON.parse(storedNotifications));
-        
-        const storedUsers = localStorage.getItem('users');
-        if (storedUsers) setUsers(JSON.parse(storedUsers));
 
         const storedCurrentUser = localStorage.getItem('currentUser');
         if (storedCurrentUser) setCurrentUser(JSON.parse(storedCurrentUser));
@@ -404,15 +401,24 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     localStorage.setItem('isAuthenticated', isAuthenticated ? 'true' : 'false');
   }, [isAuthenticated, isLoaded]);
 
-  const login = (username: string, passwordHash: string) => {
-    const user = users.find(u => u.username === username && u.passwordHash === passwordHash);
-    if (user) {
-      setCurrentUser(user);
-      setIsAuthenticated(true);
-      return true;
-    }
+const login = async (username: string, password: string) => {
+
+  const { data, error } = await supabase
+    .from("users")
+    .select("*")
+    .eq("username", username)
+    .eq("password", password)
+    .single();
+
+  if (error || !data) {
     return false;
-  };
+  }
+
+  setCurrentUser(data);
+  setIsAuthenticated(true);
+
+  return true;
+};
 
   const logout = () => {
     setIsAuthenticated(false);
@@ -451,12 +457,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const addUser = async (u: UserAccount) =>
     enforceRole(async () => {
 
-     const { error } = await supabase
+    const { error } = await supabase
       .from("users")
       .insert([
         {
           username: u.username,
-          password: u.passwordHash,
+          password: u.password,
           role: u.role,
           name: u.name,
           email: u.email
@@ -469,8 +475,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    setUsers([...users, u]);
+    const { data } = await supabase
+      .from("users")
+      .select("*");
 
+    if (data) {
+      setUsers(data);
+    }
 });  
   const updateUser = (id: string, updates: Partial<UserAccount>) => enforceRole(() => {
     setUsers(users.map(u => u.id === id ? { ...u, ...updates } : u));
